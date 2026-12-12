@@ -1,0 +1,19 @@
+# 只把「新闻雷达 + 每日新闻 + App + 网站数据」放进 GitHub 仓库，其余留在本机
+每日成片/
+每日图文/
+参考样片/
+CLAUDE.md
+.claude/
+App/.claude/
+App/node_modules/
+App/.expo/
+App/dist/
+App/web-build/
+__pycache__/
+*.mp4
+*.mov
+*.wav
+*.mp3
+.env
+.env.*
+App/.git-template-unused/
