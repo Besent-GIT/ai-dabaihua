@@ -59,7 +59,7 @@ RSS_SOURCES = [
 ]
 
 # 每种形式的基础分：第一手的官方、研究分高；论坛只当线索，分低
-BASE = {"官方": 30, "研究": 22, "媒体": 16, "博主": 16, "GitHub": 14, "视频": 12, "论坛": 8}
+BASE = {"官方": 26, "研究": 22, "媒体": 16, "博主": 16, "GitHub": 14, "视频": 12, "论坛": 8}
 
 AI_WORDS = re.compile(
     r"\b(AI|A\.I\.|LLMs?|GPT[-\w]*|ChatGPT|Claude|Gemini|Llama|Mistral|Qwen|DeepSeek|OpenAI|Anthropic|"
@@ -69,20 +69,28 @@ AI_WORDS = re.compile(
     re.I,
 )
 # 普通人能上手的信号：加分
+# 2026-12-12 收紧：去掉 new / update / app / feature / available 这类几乎每条都有的词，否则加分没有区分度
 USEFUL_WORDS = re.compile(
-    r"\b(launch\w*|releas\w*|introduc\w*|now available|available|rolling out|free|open[- ]source|"
-    r"how to|tutorial|guide|tips?|app|feature|update|new)\b",
+    r"\b(launch\w*|releas\w*|introduc\w*|now available|rolling out|free|open[- ]source|"
+    r"how to|tutorial|guide)\b",
+    re.I,
+)
+# 2026-12-12 新增：像公司宣传、活动、案例合集、公益表态的内容，降权（“官方发的”不等于“值得讲”）
+PROMO_WORDS = re.compile(
+    r"(Into the Omniverse|customer stor\w*|case stud\w*|\bhow [\w\s-]{1,40} uses?\b|\bat (NeurIPS|ICML|CVPR|re:Invent|CES)\b|"
+    r"webinar|\brecap\b|round-?up|this week in|\bweekly\b|investing in|our work with|honou?ring|celebrat\w*|"
+    r"\baward\w*|partnership|careers?\b|we.re hiring|year in review)",
     re.I,
 )
 # 不讲的话题（政治、监管、军事、官司、融资八卦）：降权并打标记
 AVOID_WORDS = re.compile(
     r"\b(senate|congress|regulat\w*|lawsuit|sue[sd]?|court|military|pentagon|defense|war|election|"
     r"trump|tariff|export control|china|chinese|funding|raises|valuation|IPO|layoffs?|stock|"
-    r"legislat\w*|lawmakers?|politic\w*|lobby\w*|antitrust)\b",
+    r"legislat\w*|lawmakers?|politic\w*|lobby\w*|antitrust|govt|government|federal|white house|KYC)\b",
     re.I,
 )
 # 法案名要区分大小写（比如 TRACE Act），否则会把普通的 act 也算进去
-AVOID_CASE = re.compile(r"\b[A-Z][A-Za-z]*[A-Z] Act\b|\b(Bill|Senator|Congressman|Governor)\b")
+AVOID_CASE = re.compile(r"\b[A-Z][A-Za-z]*[A-Z] Act\b|\b(Bill|Senator|Congressman|Governor)\b|\bHouse (bills?|Republicans|Democrats|committee)\b")
 
 
 # ---------------- 工具函数 ----------------
@@ -255,7 +263,7 @@ def score(it):
     s = BASE.get(it["form"], 10)
     h = it["heat"]
     if it["form"] == "论坛":
-        s += min(25, 4 * math.log2(1 + h / 10)) if h else 0
+        s += min(18, 4 * math.log2(1 + h / 10)) if h else 0  # 2026-12-12：论坛只当线索，热度加分上限从 25 降到 18
     elif it["form"] == "研究":
         s += min(20, 4 * math.log2(1 + h / 5))
     elif it["form"] == "GitHub":
@@ -270,6 +278,9 @@ def score(it):
     elif it.get("seen"):
         s -= 12
         it["flags"].append(f"{it['seen']} 已出现在候选里")
+    if PROMO_WORDS.search(it["title"]):
+        s -= 12
+        it["flags"].append("像公司宣传/活动/案例合集，一般不选")
     if AVOID_WORDS.search(text) or AVOID_CASE.search(text):
         s -= 15
         it["flags"].append("敏感话题（政治/监管/官司/融资），一般不做")
@@ -279,8 +290,15 @@ def score(it):
     if it["date"]:
         age_h = (NOW - dt.datetime.fromisoformat(it["date"])).total_seconds() / 3600
         s += max(0, 8 * (1 - age_h / HOURS))
-    # 多个来源都提到 = 更可信
-    s += 8 * (len(it.get("also", [])))
+    # 多个来源都提到 = 更可信、更重要。2026-12-12 改：只数“不同的”其他来源，每家 +10，最多 +30；
+    # 官方发布 + 有独立的媒体或研究来源也报了，再 +5（第一手 + 独立印证）
+    others = {a["source"] for a in it.get("also", []) if a.get("source") != it["source"]}
+    s += min(30, 10 * len(others))
+    if others:
+        it["flags"].append(f"{len(others)} 家其他来源也报了")
+    forms = {it["form"]} | {a.get("form", "") for a in it.get("also", [])}
+    if "官方" in forms and (forms & {"媒体", "研究"}):
+        s += 5
     return round(s, 1)
 
 
@@ -298,7 +316,7 @@ def dedupe(items):
                 hit = m
                 break
         if hit:
-            hit.setdefault("also", []).append({"source": it["source"], "url": it["url"], "heat": it["heat_label"]})
+            hit.setdefault("also", []).append({"source": it["source"], "form": it["form"], "url": it["url"], "heat": it["heat_label"]})
             if it["heat"] > hit["heat"] and it["form"] == hit["form"]:
                 hit["heat"], hit["heat_label"] = it["heat"], it["heat_label"]
             if it.get("discuss"):
