@@ -140,7 +140,8 @@ def pick(pool):
         "挑选标准：第一手（官方/本人发布）、有数据或演示能验证、有新东西、对普通人有影响；只有热度高不算。"
         "优先普通人能用上的新工具新功能、能学会的用法、讲得清的新技术。必须能写出具体人群和落地价值，写不出的不选。"
         "前 5 条里来源形式至少 3 种，不要都来自同一家公司。别只挑 Claude 或 Anthropic 的新闻。"
-        "只出现在 X（twitter.com）上的帖子不要选。\n\n"
+        "只出现在 X（twitter.com）上的帖子不要选。"
+        "GitHub 上个人刚建的小项目、看不出是谁做的项目不要选，只选知名团队或公司发布、或星数很高且有明确用途的项目。\n\n"
         + "\n".join(lines)
         + '\n\n用 json 回答，格式：{"picks":[{"index":0,"category":"怎么用|新技术|入门概念|行业动态","reason":"一句话：为什么选、对谁有用"}]}'
     )
@@ -242,7 +243,11 @@ def to_item(art, cand, texts, rank):
     name = lambda i: texts[i][0] if isinstance(i, int) and 0 <= i < len(texts) else str(i)
     ver = []
     for v in art.get("verification", []):
-        ver.append({"claim": v.get("claim", ""), "sources": [name(i) for i in v.get("sources", [])],
+        if not isinstance(v, dict):
+            continue
+        srcs = v.get("sources", [])
+        srcs = srcs if isinstance(srcs, list) else [srcs]
+        ver.append({"claim": str(v.get("claim", "")), "sources": [name(i) for i in srcs],
                     "credibility": v.get("credibility", "中")})
     form0 = cand["form"] if cand["form"] in FORMS else "媒体"
     return {
@@ -256,15 +261,21 @@ def to_item(art, cand, texts, rank):
         "try_now": art.get("try_now", ""),
         "body": art.get("body", ""),
         "analogy": art.get("analogy", ""),
-        "event_date": art.get("event_date") or cand.get("date", "")[:10] or DAY,
+        "event_date": _date(art.get("event_date")) or _date(cand.get("date", "")) or DAY,
         "credibility": art.get("credibility", "中"),
         "china_access": art.get("china_access", {"status": "不涉及"}),
         "original": {"title": cand["title"], "url": cand["url"], "source": cand["source"], "form": form0},
         "sources": [{"name": texts[i][0], "url": texts[i][2], "form": texts[i][1] if texts[i][1] in FORMS else "媒体"}
                     for i in used if i != 0],
         "verification": ver,
-        "flags": art.get("flags", []),
+        "flags": [str(f) for f in art.get("flags", [])] if isinstance(art.get("flags"), list) else [],
     }
+
+
+def _date(v):
+    """只认 YYYY-MM-DD，AI 写成别的样子就不用。"""
+    m = re.match(r"\d{4}-\d{2}-\d{2}", str(v or ""))
+    return m.group(0) if m else ""
 
 
 # ---------------- 检查 ----------------
@@ -272,7 +283,7 @@ def run_checker():
     p = subprocess.run([sys.executable, str(HERE / "检查5篇.py"), DAY], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     errs = [l.strip()[2:] for l in p.stdout.splitlines() if l.strip().startswith("✗")]
-    return p.returncode == 0, errs, p.stdout
+    return p.returncode == 0, errs, p.stdout + (("\n检查程序报错：\n" + p.stderr) if p.stderr.strip() else "")
 
 
 def save(items, watch, issues):

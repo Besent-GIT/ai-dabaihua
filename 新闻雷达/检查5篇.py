@@ -7,6 +7,7 @@
 """
 import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -47,6 +48,10 @@ def check_item(it, i):
     w = f"第 {i} 条"
     for k in ["id", "title", "summary", "why_it_matters", "body", "analogy", "event_date", "try_now"]:
         need(it, k, w)
+    if it.get("event_date") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it["event_date"])):
+        errs.append(f"{w} event_date 要写成 2026-12-11 这样：{it['event_date']!r}")
+    if not isinstance(it.get("flags", []), list) or not all(isinstance(f, str) for f in it.get("flags", [])):
+        errs.append(f"{w} flags 要是一串文字")
     aud = need(it, "audiences", w, list) or []
     if not 2 <= len(aud) <= 4:
         errs.append(f"{w}「对谁有用」要写 2～4 类人，实际 {len(aud)} 类")
@@ -92,6 +97,9 @@ def check_item(it, i):
     if not ver:
         errs.append(f"{w} 没有核实记录")
     for j, v in enumerate(ver, 1):
+        if not isinstance(v, dict) or not isinstance(v.get("sources", []), list):
+            errs.append(f"{w}.verification[{j}] 格式不对")
+            continue
         if v.get("credibility") not in CRED:
             errs.append(f"{w}.verification[{j}] credibility 应为 高/中/低")
         if len(v.get("sources", [])) < 2 and v.get("credibility") == "高":
