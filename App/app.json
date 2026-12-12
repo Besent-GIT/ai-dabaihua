@@ -21,7 +21,8 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "output": "single"
+      "output": "single",
+      "name": "AI 大白话"
     },
     "plugins": [
       "expo-router",
@@ -29,7 +30,8 @@
     ],
     "scheme": "aidabaihua",
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "baseUrl": "/ai-dabaihua/app"
     }
   }
 }

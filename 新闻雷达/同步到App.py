@@ -33,8 +33,9 @@ recent = issues[:60]
 (SITE / "issues.json").write_text(json.dumps(recent, ensure_ascii=False), encoding="utf-8")
 (SITE / "latest.json").write_text(json.dumps(recent[:1], ensure_ascii=False), encoding="utf-8")
 (SITE / "index.html").write_text(
-    "<!doctype html><meta charset='utf-8'><title>AI 大白话 · 数据</title>"
-    "<p>这里是「AI 大白话」App 的数据地址。最新一期："
+    "<!doctype html><meta charset='utf-8'><title>AI 大白话</title>"
+    "<meta http-equiv='refresh' content='0; url=app/'>"
+    "<p>正在打开「AI 大白话」……没有自动跳转就点 <a href='app/'>这里</a>。最新一期："
     + (recent[0]["date"] if recent else "暂无") + "。</p>",
     encoding="utf-8")
 print(f"已同步 {len(issues)} 天的内容到 App，网上放 {len(recent)} 天。")
