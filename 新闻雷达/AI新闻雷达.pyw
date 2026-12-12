@@ -55,7 +55,7 @@ class App(tk.Tk):
         self.status.pack(side="left", padx=16)
         ttk.Button(top, text="打开文件夹", command=self.open_folder).pack(side="right", padx=4)
         ttk.Button(top, text="复制 5 条全文", command=self.copy_five).pack(side="right", padx=4)
-        self.fetch_btn = ttk.Button(top, text="立即抓新闻", style="Accent.TButton", command=self.fetch)
+        self.fetch_btn = ttk.Button(top, text="获取最新", style="Accent.TButton", command=self.fetch)
         self.fetch_btn.pack(side="right", padx=4)
 
         body = tk.Frame(self, bg=BG)
@@ -111,6 +111,7 @@ class App(tk.Tk):
         self.tabs.add(f2, text="全部候选（机器初筛）")
 
         self.load_dates()
+        self.after(300, self.fetch)  # 一打开就去取云端最新内容
 
     # ---------- 数据 ----------
     def load_dates(self, select=None):
@@ -124,7 +125,7 @@ class App(tk.Tk):
             self.dates.selection_set(i)
             self.show_day()
         else:
-            self.status.config(text="还没有新闻，点「立即抓新闻」")
+            self.status.config(text="还没有新闻，点「获取最新」")
 
     def day(self):
         sel = self.dates.curselection()
@@ -235,25 +236,28 @@ class App(tk.Tk):
         os.startfile(NEWS / d if d else NEWS)
 
     def fetch(self):
+        """从 GitHub 取云端写好、复核过的最新内容（git pull）。"""
         self.fetch_btn.config(state="disabled")
-        self.status.config(text="正在抓新闻，大约 1 分钟……")
+        self.status.config(text="正在取最新内容……")
 
         def work():
             flags = 0x08000000 if os.name == "nt" else 0  # 不弹黑窗口
-            p = subprocess.run([str(PY), str(SCRIPT)], cwd=str(ROOT), capture_output=True,
-                               text=True, encoding="utf-8", errors="replace", creationflags=flags)
-            out = (p.stdout or p.stderr or "").strip().splitlines()
-            msg = out[0] if out else "完成"
-            self.after(0, lambda: self.done(msg, p.returncode == 0))
+            try:
+                p = subprocess.run(["git", "pull", "--ff-only", "-q"], cwd=str(ROOT), capture_output=True,
+                                   text=True, encoding="utf-8", errors="replace", creationflags=flags,
+                                   timeout=60)
+                ok = p.returncode == 0
+                msg = "已是最新内容" if ok else "取不到最新内容（可能没联网），先显示电脑上已有的"
+            except Exception:
+                ok, msg = False, "取不到最新内容（可能没联网），先显示电脑上已有的"
+            self.after(0, lambda: self.done(msg, ok))
 
         threading.Thread(target=work, daemon=True).start()
 
     def done(self, msg, ok):
         self.fetch_btn.config(state="normal")
-        import datetime as dt
-        self.load_dates(select=dt.datetime.now().strftime("%Y-%m-%d"))
-        self.tabs.select(1)
-        self.status.config(text=msg if ok else "抓取出错：" + msg)
+        self.load_dates()
+        self.status.config(text=msg)
 
 
 if __name__ == "__main__":
