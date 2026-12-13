@@ -109,9 +109,11 @@ def llm(model, system, user, max_tokens=12000):
                 headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as r:
                 resp = json.loads(r.read())
-            content = (resp["choices"][0]["message"].get("content") or "").strip()
+            choice = resp["choices"][0]
+            content = (choice["message"].get("content") or "").strip()
             if not content:
-                raise ValueError("AI 返回了空内容")
+                # finish_reason=length 多半是模型「思考」用光了 max_tokens
+                raise ValueError(f"AI 返回了空内容（finish_reason={choice.get('finish_reason')}）")
             return json.loads(content)
         except Exception as e:
             last = e
@@ -156,7 +158,8 @@ def pick(pool):
     )
     if MOCK:
         return {"picks": [{"index": i, "category": "新技术", "reason": "测试"} for i in range(min(8, len(pool)))]}
-    return llm(MODEL_PICK, RULES, user, max_tokens=4000)
+    # 2026-12-13：4000 不够，挑选标准加严后模型思考变长，回答被截成空内容
+    return llm(MODEL_PICK, RULES, user, max_tokens=16000)
 
 
 # ---------------- 第二步：写一篇 ----------------
