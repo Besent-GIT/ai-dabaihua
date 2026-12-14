@@ -4,8 +4,14 @@ name: 每日 AI 新闻
 
 on:
   schedule:
-    - cron: "0 0 * * *" # UTC 0 点 = 北京时间 8 点（GitHub 可能延后几分钟到几十分钟）
+    # UTC 23:17 = 北京时间 7:17。故意不放在整点：整点排队的任务最多，GitHub 常常延后好几个小时。
+    - cron: "17 23 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "那天已经复核过也要重写（会覆盖复核过的内容）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,20 +26,38 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      skip: ${{ steps.guard.outputs.skip }}
     env:
       TZ: Asia/Shanghai
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
 
+      # 保护：那天已经有「复核记录.md」，说明电脑上的 Claude 复核过了，就不再重写，免得把改好的内容盖掉。
+      # 手动运行时勾选 force 可以强制重写。
+      - name: 检查今天是否已复核
+        id: guard
+        run: |
+          f="每日新闻/$(date +%F)/复核记录.md"
+          if [ -f "$f" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "$f 已存在，今天复核过了，这次不重写。"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip != 'true'
         with:
           python-version: "3.12"
 
       - name: 抓新闻
+        if: steps.guard.outputs.skip != 'true'
         run: python 新闻雷达/抓新闻.py
 
       - name: AI 挑选并写 5 篇
+        if: steps.guard.outputs.skip != 'true'
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
@@ -47,9 +71,11 @@ jobs:
           python 新闻雷达/云端写5篇.py
 
       - name: 同步数据
+        if: steps.guard.outputs.skip != 'true'
         run: python 新闻雷达/同步到App.py
 
       - name: 存档到仓库
+        if: steps.guard.outputs.skip != 'true'
         run: |
           git config user.name "daily-news-bot"
           git config user.email "daily-news-bot@users.noreply.github.com"
@@ -58,11 +84,13 @@ jobs:
           git push
 
       - uses: actions/upload-pages-artifact@v3
+        if: steps.guard.outputs.skip != 'true'
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
